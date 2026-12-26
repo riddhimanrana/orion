@@ -35,10 +35,25 @@ def _features(history):
                            z * np.maximum(t, 0)[..., None], z * jitter[..., None]), axis=2)
 
 
+def _coordinates(values):
+    # NumPy discards masks on conversion, even for arrays nested in lists.
+    def validate(item):
+        if isinstance(item, (list, tuple)):
+            for child in item:
+                validate(child)
+        elif np.ma.isMaskedArray(item) or (
+            isinstance(item, np.ndarray) and item.dtype.hasobject
+        ):
+            raise ValueError("Use unmasked numbers and NaN for missing training points")
+        elif not isinstance(item, (np.ndarray, int, float, np.integer, np.floating)):
+            raise ValueError("Expected numeric arrays or sequences")
+
+    validate(values)
+    return np.asarray(values, dtype=np.float64)
+
+
 def _eligible_ends(clip, h):
-    if np.ma.isMaskedArray(clip):
-        raise ValueError("Use NaN for missing training observations")
-    c = np.asarray(clip, dtype=np.float64)
+    c = _coordinates(clip)
     if c.ndim != 2 or c.shape[1] != 2:
         raise ValueError("Expected (frames, 2) training clips")
     if np.any((c < 0) | (c > 1)):
@@ -95,9 +110,7 @@ class MotionPredictor:
         """
         if not isinstance(horizon, (int, np.integer)) or horizon not in _HORIZONS:
             raise ValueError("Expected 6, 15 or 30 frames")
-        if np.ma.isMaskedArray(history):
-            raise ValueError("History must contain observed coordinates")
-        x = np.asarray(history, dtype=np.float64)
+        x = _coordinates(history)
         if x.ndim != 3 or x.shape[1:] != (16, 2):
             raise ValueError("Expected (N, 16, 2) history")
         if not np.isfinite(x).all() or np.any((x < -1) | (x > 2)):
@@ -115,8 +128,9 @@ class MotionPredictor:
 def fit(clips):
     """Fit from a sequence of (frames, 2) arrays with NaN for missing observations.
 
-    At most 65,536 clips are accepted. Each eligible clip contributes equal weight
-    within a horizon. Without examples for a horizon, predict the last location.
+    At most 65,536 clips are accepted. Each eligible clip starts with equal weight.
+    Large errors receive less weight in later iterations. Without examples for a
+    horizon, predict the last location.
     """
     if not 1 <= len(clips) <= _MAX_ROWS:
         raise ValueError("Expected between 1 and 65536 clips")

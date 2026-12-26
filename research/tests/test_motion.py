@@ -62,6 +62,22 @@ class MotionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             fit([missing[0]])
 
+        with self.assertRaises(ValueError):
+            self.model.predict([missing[0]], 6)
+        points = list(track(80, 0.002))
+        points[12] = np.ma.array(points[12], mask=[False, True])
+        with self.assertRaises(ValueError):
+            fit([points])
+
+    def test_unseen_velocity(self):
+        for speed in (0.0015, -0.0008):
+            path = track(46, speed)
+            for gap in (6, 15, 30):
+                pred = self.model.predict([path[:16].tolist()], gap)[0]
+                target = path[15 + gap]
+                self.assertLess(np.linalg.norm(pred - target),
+                                0.1 * np.linalg.norm(path[15] - target))
+
     def test_unusable_clips_do_not_reduce_the_sampling_budget(self):
         clip = np.random.default_rng(114).uniform(0.25, 0.75, (240, 2))
         model = fit([clip])
