@@ -35,7 +35,9 @@ def _features(history):
                            z * np.maximum(t, 0)[..., None], z * jitter[..., None]), axis=2)
 
 
-def _sample(clip, h, limit):
+def _eligible_ends(clip, h):
+    if np.ma.isMaskedArray(clip):
+        raise ValueError("Use NaN for missing training observations")
     c = np.asarray(clip, dtype=np.float64)
     if c.ndim != 2 or c.shape[1] != 2:
         raise ValueError("Expected (frames, 2) training clips")
@@ -48,8 +50,14 @@ def _sample(clip, h, limit):
     # Missing points in the unobserved gap do not invalidate a label.
     complete = (count[16:] - count[:-16]) == 16
     ends = np.flatnonzero(complete[:-h] & finite[15 + h:]) + 15
-    if not ends.size:
+    return ends if ends.size else None
+
+
+def _sample(clip, h, limit):
+    ends = _eligible_ends(clip, h)
+    if ends is None:
         return None
+    c = np.asarray(clip, dtype=np.float64)
     if ends.size > limit:
         ends = ends[np.linspace(0, ends.size - 1, limit, dtype=int)]
     return c[ends[:, None] + np.arange(-15, 1)], c[ends + h] - c[ends]
@@ -87,6 +95,8 @@ class MotionPredictor:
         """
         if not isinstance(horizon, (int, np.integer)) or horizon not in _HORIZONS:
             raise ValueError("Expected 6, 15 or 30 frames")
+        if np.ma.isMaskedArray(history):
+            raise ValueError("History must contain observed coordinates")
         x = np.asarray(history, dtype=np.float64)
         if x.ndim != 3 or x.shape[1:] != (16, 2):
             raise ValueError("Expected (N, 16, 2) history")
@@ -110,11 +120,13 @@ def fit(clips):
     """
     if not 1 <= len(clips) <= _MAX_ROWS:
         raise ValueError("Expected between 1 and 65536 clips")
-    limit = min(_SAMPLES_PER_CLIP, _MAX_ROWS // len(clips))
     models = {}
     for h in _HORIZONS:
+        # Spend the sample budget on clips with a usable history and target.
+        eligible = [c for c in clips if _eligible_ends(c, h) is not None]
+        limit = min(_SAMPLES_PER_CLIP, _MAX_ROWS // max(1, len(eligible)))
         features, targets, weights = [], [], []
-        for clip in clips:
+        for clip in eligible:
             pair = _sample(clip, h, limit)
             if pair is None:
                 continue

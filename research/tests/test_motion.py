@@ -54,6 +54,23 @@ class MotionTests(unittest.TestCase):
             np.testing.assert_allclose(actual[row:row + 1], self.model.predict(x[row:row + 1], 6))
         self.assertFalse(np.shares_memory(actual, x))
 
+    def test_masked_values_cannot_become_observations(self):
+        missing = np.ma.array(self.history.copy(), mask=False)
+        missing[0, -1] = np.ma.masked
+        with self.assertRaises(ValueError):
+            self.model.predict(missing, 6)
+        with self.assertRaises(ValueError):
+            fit([missing[0]])
+
+    def test_unusable_clips_do_not_reduce_the_sampling_budget(self):
+        clip = np.random.default_rng(114).uniform(0.25, 0.75, (240, 2))
+        model = fit([clip])
+        empty = np.full((60, 2), np.nan)
+        padded = fit([clip] + [empty] * 1024)
+        for h in (6, 15, 30):
+            np.testing.assert_array_equal(model.predict(self.history, h),
+                                          padded.predict(self.history, h))
+
     def test_invalid_inputs(self):
         for item in ([], [np.zeros((1, 3))], [np.full((20, 2), np.inf)], [track(100, 1)]):
             with self.assertRaises(ValueError):
