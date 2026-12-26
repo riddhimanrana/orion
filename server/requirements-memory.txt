@@ -1,0 +1,9 @@
+# Local split-mode memory server and loopback replay. No weights or network services.
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
+websockets>=15,<17
+pydantic>=2.7,<3
+python-dotenv>=1,<2
+rich>=13,<16
+python-json-logger>=2,<5
+structlog>=24,<27
