@@ -1,26 +1,18 @@
-"""
-Services package for core application services.
+"""Import optional vision and cloud dependencies only when the service is used."""
+from importlib import import_module
 
-This package contains the main service classes that handle different aspects
-of the application, including:
-- WebSocket management
-- Vision processing
-- LLM processing
-- Context memory management
-- Model management
-"""
+_SERVICES = {
+    "WebSocketManager": "websocket_manager",
+    "LLMProcessor": "llm_processor",
+    "ContextMemory": "context_memory",
+    "ModelManager": "model_manager",
+    "VisionProcessor": "vision_processor",
+    "SupabaseService": "supabase_service",
+}
+__all__ = list(_SERVICES)
 
-from .websocket_manager import WebSocketManager
-from .vision_processor import VisionProcessor
-from .llm_processor import LLMProcessor
-from .context_memory import ContextMemory
-from .model_manager import ModelManager
-from .supabase_service import SupabaseService
 
-__all__ = [
-    'WebSocketManager',
-    'LLMProcessor',
-    'ContextMemory',
-    'ModelManager',
-    'SupabaseService'
-]
+def __getattr__(name):
+    if name not in _SERVICES:
+        raise AttributeError(name)
+    return getattr(import_module(f".{_SERVICES[name]}", __name__), name)
